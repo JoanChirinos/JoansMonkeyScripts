@@ -14,3 +14,4 @@ Installed scripts update automatically when their `@version` is bumped.
 | Script | What it does | Install |
 | --- | --- | --- |
 | Amazon: Extract Details | Adds an **Extract Details** button to Amazon product pages that copies a clean summary (title, price, delivery, seller, rating, features, specs, description, URL) to the clipboard. | [Install](https://raw.githubusercontent.com/JoanChirinos/JoansMonkeyScripts/main/amazon-extract-details.user.js) |
+| Amazon: Extract Results | Adds an **Extract Results** button to Amazon search pages that copies a compact, numbered summary of every result (price, rating, sales, badges, delivery, sponsored flag). | [Install](https://raw.githubusercontent.com/JoanChirinos/JoansMonkeyScripts/main/amazon-extract-results.user.js) |
