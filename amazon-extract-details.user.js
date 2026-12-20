@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Amazon: Extract Details
 // @namespace    https://github.com/JoanChirinos/JoansMonkeyScripts
-// @version      1.0.0
+// @version      1.1.0
 // @updateURL    https://raw.githubusercontent.com/JoanChirinos/JoansMonkeyScripts/main/amazon-extract-details.user.js
 // @downloadURL  https://raw.githubusercontent.com/JoanChirinos/JoansMonkeyScripts/main/amazon-extract-details.user.js
 // @description  Adds a button to Amazon product pages that copies a clean product summary (title, price, delivery, seller, rating, features, specs, description) to the clipboard.
@@ -26,9 +26,10 @@
     const shipsFrom = text(
       '#offerDisplayFeatures_desktop [offer-display-feature-name="desktop-fulfiller-info"] .offer-display-feature-text'
     );
-    const soldBy = text(
-      '#offerDisplayFeatures_desktop [offer-display-feature-name="desktop-merchant-info"] .offer-display-feature-text'
-    );
+    const soldBy =
+      text('#offerDisplayFeatures_desktop [offer-display-feature-name="desktop-merchant-info"] .offer-display-feature-text') ||
+      text("#merchantInfoFeature_feature_div .offer-display-feature-text-message") ||
+      text("#sellerProfileTriggerId");
     if (shipsFrom || soldBy) return `Ships from: ${shipsFrom || "?"} | Sold by: ${soldBy || "?"}`;
 
     // Older tabular buy-box layout
@@ -56,21 +57,66 @@
       text("#priceblock_dealprice") ||
       "(not found)";
 
-    // Just the primary delivery line, not the countdown/extra text
+    // Primary + secondary delivery lines from the main buy box
+    // (e.g. "3 hour delivery for $4.99 or FREE delivery Monday, December 21")
+    const deliveryBlock = $("#mir-layout-DELIVERY_BLOCK");
+    const deliverySlots = deliveryBlock
+      ? ["PRIMARY_DELIVERY_MESSAGE_LARGE", "SECONDARY_DELIVERY_MESSAGE_LARGE"]
+          .map((slot) => clean(deliveryBlock.querySelector(`#mir-layout-DELIVERY_BLOCK-slot-${slot}`)?.innerText))
+          .filter(Boolean)
+          .join(" ")
+      : "";
     const delivery =
-      text("#mir-layout-DELIVERY_BLOCK-slot-PRIMARY_DELIVERY_MESSAGE_LARGE") ||
-      text("#mir-layout-DELIVERY_BLOCK") ||
+      deliverySlots ||
+      clean(deliveryBlock?.innerText) ||
       text("#deliveryBlockMessage") ||
       "(not found)";
+
+    // Limited-time deal badge (e.g. "Ends tomorrow")
+    const deal = text("#dealBadgeSupportingText");
 
     const seller = getSeller();
 
     const rating = clean($("#acrPopover")?.getAttribute("title")) || text("#acrPopover .a-icon-alt");
     const reviewCount = text("#acrCustomerReviewText").replace(/[()]/g, "");
 
-    const variants = $$("#twister .a-row, #inline-twister-expander-content .inline-twister-dim-title")
-      .map((e) => clean(e.innerText))
-      .filter((t) => t && t.length < 120);
+    // Selected variant(s), e.g. "Color: Black"
+    const variants = [];
+    $$("[id^='inline-twister-dim-title-']").forEach((e) => {
+      const t = clean(e.innerText);
+      if (t && t.includes(":") && !variants.includes(t)) variants.push(t);
+    });
+    $$("[id^='variation_']").forEach((dim) => {
+      const label = clean(dim.querySelector("label")?.innerText).replace(/:$/, "");
+      const value = clean(dim.querySelector(".selection")?.innerText);
+      const t = label && value ? `${label}: ${value}` : "";
+      if (t && !variants.includes(t)) variants.push(t);
+    });
+
+    // Stock, list price / discount, coupon, recent sales, review summary
+    const availability = text("#availability");
+    const listPrice =
+      text("#corePriceDisplay_desktop_feature_div .basisPrice .a-offscreen") ||
+      text("#corePriceDisplay_desktop_feature_div .a-text-price .a-offscreen") ||
+      text("#corePrice_feature_div .a-text-price .a-offscreen");
+    const discount = text("#corePriceDisplay_desktop_feature_div .savingsPercentage");
+    const coupon =
+      text("#promoPriceBlockMessage_feature_div") ||
+      text("#couponBadgeRegularVpc") ||
+      text("#vpcButton");
+    const boughtRecently = text("#social-proofing-faceout-title-tk_bought");
+    // "Customers say" AI review summary + most-mentioned topics.
+    // Amazon uses obfuscated class names here, so find it by its heading text.
+    let customersSay = text("#product-summary p") || text("#product-summary");
+    let reviewTopics = "";
+    const csHeading = $$("h2, h3").find((h) => clean(h.innerText) === "Customers say");
+    if (csHeading) {
+      const block = clean(csHeading.parentElement?.innerText || "");
+      const m = block.match(/^Customers say\s*(.*?)\s*AI Generated/i);
+      if (m) customersSay = m[1];
+      const t = block.match(/Select to learn more\s*(.*?)\s*\d+ customers mention/i);
+      if (t) reviewTopics = t[1];
+    }
 
     const bullets = $$("#feature-bullets li span.a-list-item, #feature-bullets li")
       .map((e) => clean(e.innerText))
@@ -80,6 +126,8 @@
     const seen = new Set();
     const addSpec = (k, v) => {
       k = clean(k).replace(/:$/, "");
+      // Skip rows that duplicate other fields or are noise
+      if (/^(Customer Reviews|Best Sellers Rank|Amazon\.com Return Policy|Product Warranty|Feedback)/i.test(k)) return;
       v = clean(v);
       if (!k || !v || seen.has(k)) return;
       seen.add(k);
@@ -87,6 +135,8 @@
     };
     $$(
       "#productOverview_feature_div tr, #poExpander tr, " +
+        "#prodDetails tr, table.prodDetTable tr, " +
+        "[id^='productDetails_expanderTables'] tr, " +
         "#productDetails_techSpec_section_1 tr, #productDetails_techSpec_section_2 tr, " +
         "#productDetails_detailBullets_sections1 tr, #technicalSpecifications_section_1 tr"
     ).forEach((tr) => {
@@ -110,11 +160,17 @@
 
     return [
       `TITLE: ${title}`,
-      `PRICE: ${price}`,
+      variants.length ? `VARIANT: ${variants.join(" | ")}` : "",
+      `PRICE: ${price}${listPrice && listPrice !== price ? ` (list ${listPrice}${discount ? `, ${discount}` : ""})` : ""}`,
+      deal ? `DEAL: Limited time deal (${deal})` : "",
+      coupon ? `COUPON: ${coupon}` : "",
+      availability ? `AVAILABILITY: ${availability}` : "",
       `DELIVERY: ${delivery}`,
       `SELLER: ${seller}`,
       rating || reviewCount ? `RATING: ${rating}${reviewCount ? ` (${reviewCount})` : ""}` : "",
-      variants.length ? `VARIANT:\n- ${variants.join("\n- ")}` : "",
+      boughtRecently ? `RECENT SALES: ${boughtRecently}` : "",
+      customersSay ? `\nCUSTOMERS SAY:\n${customersSay}` : "",
+      reviewTopics ? `REVIEW TOPICS: ${reviewTopics}` : "",
       bullets.length ? `\nFEATURES:\n- ${bullets.join("\n- ")}` : "",
       specs.length ? `\nSPECS:\n- ${specs.join("\n- ")}` : "",
       description ? `\nDESCRIPTION:\n${description}` : "",
