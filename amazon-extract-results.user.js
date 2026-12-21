@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Amazon: Extract Results
 // @namespace    https://github.com/JoanChirinos/JoansMonkeyScripts
-// @version      1.0.0
+// @version      1.0.1
 // @updateURL    https://raw.githubusercontent.com/JoanChirinos/JoansMonkeyScripts/main/amazon-extract-results.user.js
 // @downloadURL  https://raw.githubusercontent.com/JoanChirinos/JoansMonkeyScripts/main/amazon-extract-results.user.js
 // @description  Adds a button to Amazon search results pages that copies a compact, numbered summary of every result (price, rating, sales, badges, delivery, sponsored flag) to the clipboard.
@@ -23,7 +23,12 @@
     const asin = r.getAttribute("data-asin");
     const all = clean(r.innerText);
 
-    let title = textIn(r, "h2");
+    // Some listings split brand and product name into separate h2s; join them.
+    let title = [...r.querySelectorAll("h2")]
+      .map((h) => clean(h.innerText))
+      .filter(Boolean)
+      .filter((t, i, arr) => arr.indexOf(t) === i)
+      .join(" ");
     if (title.length > 150) title = title.slice(0, 150).replace(/\s+\S*$/, "") + "…";
     const sponsored = !!r.querySelector(".puis-sponsored-label-text");
 
@@ -75,6 +80,7 @@
     const delivery = textIn(r, "[data-cy='delivery-recipe']")
       .replace(/Only \d+ left in stock[^.]*\.?/g, "")
       .replace(/Arrives with upcoming delivery|Arrives before Christmas|Arrives before [A-Z][a-z]+ \d+/g, "")
+      .replace(/^(Today|Tomorrow|Two-Day|Overnight)\s*(?=FREE|\$)/, "")
       .replace(/\s+/g, " ")
       .trim();
 
