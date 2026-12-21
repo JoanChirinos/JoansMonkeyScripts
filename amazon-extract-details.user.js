@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Amazon: Extract Details
 // @namespace    https://github.com/JoanChirinos/JoansMonkeyScripts
-// @version      1.1.0
+// @version      1.1.1
 // @updateURL    https://raw.githubusercontent.com/JoanChirinos/JoansMonkeyScripts/main/amazon-extract-details.user.js
 // @downloadURL  https://raw.githubusercontent.com/JoanChirinos/JoansMonkeyScripts/main/amazon-extract-details.user.js
 // @description  Adds a button to Amazon product pages that copies a clean product summary (title, price, delivery, seller, rating, features, specs, description) to the clipboard.
@@ -30,6 +30,10 @@
       text('#offerDisplayFeatures_desktop [offer-display-feature-name="desktop-merchant-info"] .offer-display-feature-text') ||
       text("#merchantInfoFeature_feature_div .offer-display-feature-text-message") ||
       text("#sellerProfileTriggerId");
+    // Combined "Shipper / Seller" row when one party does both
+    if (!shipsFrom && soldBy && /Shipper\s*\/\s*Seller/i.test(text("#offerDisplayFeatures_desktop"))) {
+      return `Ships from & sold by: ${soldBy}`;
+    }
     if (shipsFrom || soldBy) return `Ships from: ${shipsFrom || "?"} | Sold by: ${soldBy || "?"}`;
 
     // Older tabular buy-box layout
